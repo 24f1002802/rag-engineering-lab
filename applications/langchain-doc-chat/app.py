@@ -86,16 +86,19 @@ with st.sidebar:
         index=0,
         help="Use Retrieval-Only with zero API key, Groq API for full LLM answers, or compare both.",
     )
-    default_key = get_default_api_key()
+    server_key = get_default_api_key()
     groq_api_key = ""
     model_name = GROQ_MODELS[0]
     if mode in {MODE_GROQ, MODE_BOTH}:
-        groq_api_key = st.text_input(
-            "Groq API Key",
-            value=default_key,
+        user_key = st.text_input(
+            "Groq API Key (optional if configured in Secrets)",
+            value="",
             type="password",
-            help="Get a free API key at https://console.groq.com",
+            help="Get a free API key at https://console.groq.com. Server secrets are never shown here.",
         )
+        groq_api_key = user_key.strip() or server_key
+        if not user_key.strip() and server_key:
+            st.caption("Using server-configured `GROQ_API_KEY` (hidden).")
         available_models = get_groq_models(groq_api_key)
         model_name = st.selectbox("Groq Model", options=available_models, index=0)
     else:
@@ -105,13 +108,13 @@ with st.sidebar:
         chunk_size = st.slider("Chunk size", 300, 2000, 1000, step=100)
         chunk_overlap = st.slider("Chunk overlap", 0, 400, 150, step=25)
         top_k = st.slider("Chunks to retrieve (k)", 1, 10, 4)
-        max_distance = st.slider(
-            "Max distance (Extractive cutoff)",
-            min_value=0.50,
-            max_value=2.00,
-            value=1.80,
+        min_similarity = st.slider(
+            "Min similarity (Extractive cutoff)",
+            min_value=0.0,
+            max_value=0.9,
+            value=0.30,
             step=0.05,
-            help="Lower = stricter matching. Passages with distance above this value are filtered out in Extractive / Retrieval-Only mode.",
+            help="Higher = stricter matching. Below this score, Extractive mode returns: \"I couldn't find that in the uploaded documents.\"",
         )
 
     st.divider()
@@ -229,7 +232,7 @@ if prompt := st.chat_input("Ask a question about your documents..."):
                         vectorstore=st.session_state.vectorstore,
                         question=prompt,
                         top_k=top_k,
-                        max_distance=max_distance,
+                        min_similarity=min_similarity,
                     )
                 elif mode == MODE_GROQ:
                     answer, source_docs = answer_question(
@@ -245,7 +248,7 @@ if prompt := st.chat_input("Ask a question about your documents..."):
                         vectorstore=st.session_state.vectorstore,
                         question=prompt,
                         top_k=top_k,
-                        max_distance=max_distance,
+                        min_similarity=min_similarity,
                     )
                     llm_answer, source_docs = answer_question(
                         vectorstore=st.session_state.vectorstore,
