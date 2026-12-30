@@ -55,9 +55,19 @@ init_state()
 st.title("📄 Chat with Your Documents")
 st.caption("LangChain + Local Hugging Face Embeddings (CPU) + Groq LLM")
 
+def get_default_api_key() -> str:
+    env_key = os.getenv("GROQ_API_KEY", "")
+    if env_key:
+        return env_key
+    try:
+        return str(st.secrets.get("GROQ_API_KEY", ""))
+    except Exception:
+        return ""
+
+
 with st.sidebar:
     st.header("1. API & Model Settings")
-    default_key = os.getenv("GROQ_API_KEY", "")
+    default_key = get_default_api_key()
     groq_api_key = st.text_input(
         "Groq API Key",
         value=default_key,
