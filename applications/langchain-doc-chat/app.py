@@ -15,6 +15,7 @@ from rag_engine import (
     answer_question,
     build_vectorstore,
     load_embeddings,
+    retrieve_only,
 )
 
 load_dotenv()
@@ -65,16 +66,31 @@ def get_default_api_key() -> str:
         return ""
 
 
+MODE_GROQ = "Groq API (LLM Answer)"
+MODE_EXTRACTIVE = "Extractive / Retrieval-Only (No API Key)"
+MODE_BOTH = "Compare Both (Side-by-Side)"
+
 with st.sidebar:
-    st.header("1. API & Model Settings")
-    default_key = get_default_api_key()
-    groq_api_key = st.text_input(
-        "Groq API Key",
-        value=default_key,
-        type="password",
-        help="Get a free API key at https://console.groq.com",
+    st.header("1. Mode & Model Settings")
+    mode = st.radio(
+        "Answer Mode",
+        options=[MODE_BOTH, MODE_GROQ, MODE_EXTRACTIVE],
+        index=0,
+        help="Use Retrieval-Only with zero API key, Groq API for full LLM answers, or compare both.",
     )
-    model_name = st.selectbox("Groq Model", options=GROQ_MODELS, index=0)
+    default_key = get_default_api_key()
+    groq_api_key = ""
+    model_name = GROQ_MODELS[0]
+    if mode in {MODE_GROQ, MODE_BOTH}:
+        groq_api_key = st.text_input(
+            "Groq API Key",
+            value=default_key,
+            type="password",
+            help="Get a free API key at https://console.groq.com",
+        )
+        model_name = st.selectbox("Groq Model", options=GROQ_MODELS, index=0)
+    else:
+        st.caption("No API key required in Extractive / Retrieval-Only mode.")
 
     with st.expander("Advanced RAG Settings"):
         chunk_size = st.slider("Chunk size", 300, 2000, 1000, step=100)
@@ -149,7 +165,17 @@ with st.sidebar:
 # Render existing chat history
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+        comparison = message.get("comparison")
+        if comparison:
+            col1, col2 = st.columns(2)
+            with col1:
+                st.markdown("#### Groq API (LLM Answer)")
+                st.markdown(comparison["llm_answer"])
+            with col2:
+                st.markdown("#### Extractive / Retrieval-Only")
+                st.markdown(comparison["retrieval_answer"])
+        else:
+            st.markdown(message["content"])
         sources = message.get("sources")
         if sources:
             with st.expander("Sources"):
@@ -163,30 +189,74 @@ if prompt := st.chat_input("Ask a question about your documents..."):
         st.warning("Upload and process at least one document in the sidebar first.")
         st.stop()
 
-    if not groq_api_key.strip():
-        st.warning("Enter your Groq API key in the sidebar (or set GROQ_API_KEY in `.env`).")
+    needs_key = mode in {MODE_GROQ, MODE_BOTH}
+    if needs_key and not groq_api_key.strip():
+        st.warning(
+            "Enter your Groq API key in the sidebar (or switch to **Extractive / Retrieval-Only (No API Key)**)."
+        )
         st.stop()
 
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
+    comparison_payload = None
+    answer = ""
+    source_docs = []
+
     with st.chat_message("assistant"):
-        with st.spinner("Thinking..."):
+        with st.spinner("Searching & generating..."):
             try:
-                answer, source_docs = answer_question(
-                    vectorstore=st.session_state.vectorstore,
-                    question=prompt,
-                    groq_api_key=groq_api_key.strip(),
-                    model_name=model_name,
-                    top_k=top_k,
-                    chat_history=st.session_state.messages[:-1],
-                )
+                if mode == MODE_EXTRACTIVE:
+                    answer, source_docs = retrieve_only(
+                        vectorstore=st.session_state.vectorstore,
+                        question=prompt,
+                        top_k=top_k,
+                    )
+                elif mode == MODE_GROQ:
+                    answer, source_docs = answer_question(
+                        vectorstore=st.session_state.vectorstore,
+                        question=prompt,
+                        groq_api_key=groq_api_key.strip(),
+                        model_name=model_name,
+                        top_k=top_k,
+                        chat_history=st.session_state.messages[:-1],
+                    )
+                else:
+                    retrieval_answer, retrieval_docs = retrieve_only(
+                        vectorstore=st.session_state.vectorstore,
+                        question=prompt,
+                        top_k=top_k,
+                    )
+                    llm_answer, source_docs = answer_question(
+                        vectorstore=st.session_state.vectorstore,
+                        question=prompt,
+                        groq_api_key=groq_api_key.strip(),
+                        model_name=model_name,
+                        top_k=top_k,
+                        chat_history=st.session_state.messages[:-1],
+                    )
+                    if not source_docs:
+                        source_docs = retrieval_docs
+                    comparison_payload = {
+                        "llm_answer": llm_answer,
+                        "retrieval_answer": retrieval_answer,
+                    }
+                    answer = llm_answer
             except Exception as exc:
                 st.error(f"Error generating answer: {exc}")
                 st.stop()
 
-        st.markdown(answer)
+        if comparison_payload:
+            col1, col2 = st.columns(2)
+            with col1:
+                st.markdown("#### Groq API (LLM Answer)")
+                st.markdown(comparison_payload["llm_answer"])
+            with col2:
+                st.markdown("#### Extractive / Retrieval-Only")
+                st.markdown(comparison_payload["retrieval_answer"])
+        else:
+            st.markdown(answer)
 
         sources_payload = []
         for doc in source_docs:
@@ -207,5 +277,10 @@ if prompt := st.chat_input("Ask a question about your documents..."):
                     st.caption(src["snippet"])
 
     st.session_state.messages.append(
-        {"role": "assistant", "content": answer, "sources": sources_payload}
+        {
+            "role": "assistant",
+            "content": answer,
+            "sources": sources_payload,
+            "comparison": comparison_payload,
+        }
     )

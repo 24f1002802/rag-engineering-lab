@@ -77,6 +77,37 @@ def _format_context(docs: List[Document]) -> str:
     return "\n\n---\n\n".join(formatted)
 
 
+def retrieve_only(
+    vectorstore: Chroma,
+    question: str,
+    top_k: int = 4,
+) -> Tuple[str, List[Document]]:
+    """Extractive / Retrieval-only mode: return top matching passages without any LLM or API key."""
+    results = vectorstore.similarity_search_with_score(question, k=top_k)
+    if not results:
+        return "I couldn't find any matching passages in the uploaded documents.", []
+
+    source_docs: List[Document] = []
+    parts: List[str] = ["**Top matching passages (no API key / extractive mode):**"]
+    for rank, (doc, distance) in enumerate(results, start=1):
+        source_docs.append(doc)
+        source = doc.metadata.get("source", "Unknown")
+        location_parts: List[str] = []
+        if "page" in doc.metadata:
+            location_parts.append(f"Page {doc.metadata['page']}")
+        if "sheet" in doc.metadata:
+            location_parts.append(f"Sheet {doc.metadata['sheet']}")
+        if "row" in doc.metadata:
+            location_parts.append(f"Row {doc.metadata['row']}")
+        label = f"{source} — {', '.join(location_parts)}" if location_parts else source
+        snippet = doc.page_content.strip()
+        if len(snippet) > 600:
+            snippet = snippet[:600] + "..."
+        parts.append(f"**{rank}. {label}** *(distance: `{distance:.3f}`)*\n\n{snippet}")
+
+    return "\n\n---\n\n".join(parts), source_docs
+
+
 def answer_question(
     vectorstore: Chroma,
     question: str,
