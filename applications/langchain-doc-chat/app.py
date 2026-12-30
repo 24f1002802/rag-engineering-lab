@@ -14,6 +14,7 @@ from rag_engine import (
     GROQ_MODELS,
     answer_question,
     build_vectorstore,
+    list_available_groq_models,
     load_embeddings,
     retrieve_only,
 )
@@ -56,6 +57,13 @@ init_state()
 st.title("📄 Chat with Your Documents")
 st.caption("LangChain + Local Hugging Face Embeddings (CPU) + Groq LLM")
 
+@st.cache_data(ttl=300, show_spinner=False)
+def get_groq_models(api_key: str) -> List[str]:
+    if not api_key.strip():
+        return GROQ_MODELS
+    return list_available_groq_models(api_key.strip())
+
+
 def get_default_api_key() -> str:
     env_key = os.getenv("GROQ_API_KEY", "")
     if env_key:
@@ -88,7 +96,8 @@ with st.sidebar:
             type="password",
             help="Get a free API key at https://console.groq.com",
         )
-        model_name = st.selectbox("Groq Model", options=GROQ_MODELS, index=0)
+        available_models = get_groq_models(groq_api_key)
+        model_name = st.selectbox("Groq Model", options=available_models, index=0)
     else:
         st.caption("No API key required in Extractive / Retrieval-Only mode.")
 

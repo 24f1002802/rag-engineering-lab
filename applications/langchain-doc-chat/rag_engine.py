@@ -13,9 +13,46 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 GROQ_MODELS = [
-    "llama-3.1-8b-instant",
     "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
 ]
+
+_NON_CHAT_KEYWORDS = (
+    "whisper",
+    "tts",
+    "playai",
+    "guard",
+    "embed",
+    "rerank",
+    "distil",
+    "orpheus",
+    "safeguard",
+)
+
+
+def list_available_groq_models(groq_api_key: str) -> List[str]:
+    """Fetch chat-capable Groq models currently available to this API key."""
+    try:
+        from groq import Groq
+
+        client = Groq(api_key=groq_api_key)
+        response = client.models.list()
+        models = sorted(
+            m.id
+            for m in response.data
+            if getattr(m, "id", None)
+            and not any(k in m.id.lower() for k in _NON_CHAT_KEYWORDS)
+        )
+        # Prefer versatile/llama/qwen chat models near the top if present
+        preferred = [
+            m for m in models
+            if any(p in m.lower() for p in ("llama-3.3", "llama-3.1", "llama-4", "gpt-oss", "qwen"))
+        ]
+        others = [m for m in models if m not in preferred]
+        ordered = preferred + others
+        return ordered or GROQ_MODELS
+    except Exception:
+        return GROQ_MODELS
 
 SYSTEM_PROMPT = """You are a helpful assistant that answers questions strictly using the provided document context.
 Rules:
