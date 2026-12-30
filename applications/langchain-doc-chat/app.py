@@ -105,6 +105,14 @@ with st.sidebar:
         chunk_size = st.slider("Chunk size", 300, 2000, 1000, step=100)
         chunk_overlap = st.slider("Chunk overlap", 0, 400, 150, step=25)
         top_k = st.slider("Chunks to retrieve (k)", 1, 10, 4)
+        max_distance = st.slider(
+            "Max distance (Extractive cutoff)",
+            min_value=0.50,
+            max_value=2.00,
+            value=1.80,
+            step=0.05,
+            help="Lower = stricter matching. Passages with distance above this value are filtered out in Extractive / Retrieval-Only mode.",
+        )
 
     st.divider()
     st.header("2. Upload Documents")
@@ -221,6 +229,7 @@ if prompt := st.chat_input("Ask a question about your documents..."):
                         vectorstore=st.session_state.vectorstore,
                         question=prompt,
                         top_k=top_k,
+                        max_distance=max_distance,
                     )
                 elif mode == MODE_GROQ:
                     answer, source_docs = answer_question(
@@ -236,6 +245,7 @@ if prompt := st.chat_input("Ask a question about your documents..."):
                         vectorstore=st.session_state.vectorstore,
                         question=prompt,
                         top_k=top_k,
+                        max_distance=max_distance,
                     )
                     llm_answer, source_docs = answer_question(
                         vectorstore=st.session_state.vectorstore,

@@ -118,15 +118,26 @@ def retrieve_only(
     vectorstore: Chroma,
     question: str,
     top_k: int = 4,
+    max_distance: float = 1.80,
 ) -> Tuple[str, List[Document]]:
-    """Extractive / Retrieval-only mode: return top matching passages without any LLM or API key."""
+    """Extractive / Retrieval-only mode: return top matching passages within max_distance."""
     results = vectorstore.similarity_search_with_score(question, k=top_k)
     if not results:
-        return "I couldn't find any matching passages in the uploaded documents.", []
+        return "No closely matching passages found in the uploaded documents.", []
+
+    filtered = [(doc, distance) for doc, distance in results if distance <= max_distance]
+    if not filtered:
+        best_dist = min(distance for _, distance in results)
+        return (
+            f"No closely matching passages found in the uploaded documents "
+            f"(closest distance: `{best_dist:.3f}`, threshold: `{max_distance:.2f}`). "
+            f"Try rephrasing your question or raising **Max distance** in Advanced RAG Settings.",
+            [],
+        )
 
     source_docs: List[Document] = []
     parts: List[str] = ["**Top matching passages (no API key / extractive mode):**"]
-    for rank, (doc, distance) in enumerate(results, start=1):
+    for rank, (doc, distance) in enumerate(filtered, start=1):
         source_docs.append(doc)
         source = doc.metadata.get("source", "Unknown")
         location_parts: List[str] = []
