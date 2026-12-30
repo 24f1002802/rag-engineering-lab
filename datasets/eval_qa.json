@@ -1,0 +1,27 @@
+[
+  {
+    "question": "What are the two stages of a standard RAG pipeline?",
+    "expected_section": "Core RAG Pipeline",
+    "expected_keywords": ["indexing", "querying"]
+  },
+  {
+    "question": "What is a good starting chunk size and overlap for recursive character splitting?",
+    "expected_section": "Chunking Guidelines",
+    "expected_keywords": ["500", "1000", "100", "150"]
+  },
+  {
+    "question": "How does hybrid search combine dense vector search and BM25?",
+    "expected_section": "Hybrid Search and Reranking",
+    "expected_keywords": ["reciprocal rank fusion", "rrf", "bm25"]
+  },
+  {
+    "question": "What does the Faithfulness metric measure in RAGAS?",
+    "expected_section": "Evaluation with RAGAS",
+    "expected_keywords": ["claims", "supported", "context"]
+  },
+  {
+    "question": "Why does RAG reduce hallucinations compared to relying only on training memory?",
+    "expected_section": "What is Retrieval-Augmented Generation (RAG)?",
+    "expected_keywords": ["external", "knowledge base", "retrieved"]
+  }
+]
