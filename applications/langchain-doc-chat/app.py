@@ -14,9 +14,11 @@ from rag_engine import (
     GROQ_MODELS,
     answer_question,
     build_vectorstore,
+    extractive_summary,
     list_available_groq_models,
     load_embeddings,
     retrieve_only,
+    summarize_all_documents,
 )
 
 load_dotenv()
@@ -38,6 +40,7 @@ def init_state() -> None:
     st.session_state.setdefault("vectorstore", None)
     st.session_state.setdefault("indexed_files", [])
     st.session_state.setdefault("chunk_count", 0)
+    st.session_state.setdefault("all_docs", [])
 
 
 def format_source_label(metadata: Dict) -> str:
@@ -166,6 +169,7 @@ with st.sidebar:
                         st.session_state.vectorstore = vectorstore
                         st.session_state.indexed_files = processed_names
                         st.session_state.chunk_count = chunk_count
+                        st.session_state.all_docs = all_docs
                         st.session_state.messages = []
                         st.success(f"Indexed {len(processed_names)} file(s) into {chunk_count} chunks.")
                     except Exception as exc:
@@ -181,6 +185,70 @@ with st.sidebar:
     if st.button("Clear Chat", use_container_width=True):
         st.session_state.messages = []
         st.rerun()
+
+# Front-page quick action: Summarize All Documents
+action_col1, action_col2 = st.columns([2, 5])
+with action_col1:
+    summarize_clicked = st.button(
+        "📝 Summarize All Documents",
+        type="primary",
+        use_container_width=True,
+        disabled=not st.session_state.all_docs,
+    )
+with action_col2:
+    if st.session_state.indexed_files:
+        st.caption(
+            f"Ready to summarize {len(st.session_state.indexed_files)} file(s) "
+            f"({st.session_state.chunk_count} chunks) across all pages."
+        )
+    else:
+        st.caption("Upload and process documents in the sidebar to enable summarization.")
+
+if summarize_clicked:
+    needs_key = mode in {MODE_GROQ, MODE_BOTH}
+    if needs_key and not groq_api_key.strip():
+        st.warning(
+            "Enter your Groq API key in the sidebar (or switch to **Extractive / Retrieval-Only (No API Key)**)."
+        )
+    else:
+        st.session_state.messages.append({"role": "user", "content": "Summarize all uploaded documents."})
+        with st.spinner("Summarizing all documents (every page/chunk)..."):
+            try:
+                if mode == MODE_EXTRACTIVE:
+                    summary_text = extractive_summary(st.session_state.all_docs)
+                    st.session_state.messages.append(
+                        {"role": "assistant", "content": summary_text, "sources": []}
+                    )
+                elif mode == MODE_GROQ:
+                    summary_text = summarize_all_documents(
+                        documents=st.session_state.all_docs,
+                        groq_api_key=groq_api_key.strip(),
+                        model_name=model_name,
+                    )
+                    st.session_state.messages.append(
+                        {"role": "assistant", "content": summary_text, "sources": []}
+                    )
+                else:
+                    ext_text = extractive_summary(st.session_state.all_docs)
+                    llm_text = summarize_all_documents(
+                        documents=st.session_state.all_docs,
+                        groq_api_key=groq_api_key.strip(),
+                        model_name=model_name,
+                    )
+                    st.session_state.messages.append(
+                        {
+                            "role": "assistant",
+                            "content": llm_text,
+                            "sources": [],
+                            "comparison": {
+                                "llm_answer": llm_text,
+                                "retrieval_answer": ext_text,
+                            },
+                        }
+                    )
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Error summarizing documents: {exc}")
 
 # Render existing chat history
 for message in st.session_state.messages:

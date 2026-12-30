@@ -189,3 +189,87 @@ def answer_question(
     chain = prompt | llm
     response = chain.invoke({"context": context, "question": question})
     return response.content, source_docs
+
+
+def extractive_summary(documents: List[Document], max_chars_per_file: int = 700) -> str:
+    """No-API-key summary: shows key excerpt and stats for every uploaded document."""
+    by_file: Dict[str, List[Document]] = {}
+    for doc in documents:
+        name = doc.metadata.get("source", "Unknown file")
+        by_file.setdefault(name, []).append(doc)
+
+    if not by_file:
+        return "No documents uploaded yet."
+
+    parts: List[str] = ["**Document Overview (no API key / extractive mode):**"]
+    for name, docs in by_file.items():
+        combined = " ".join(d.page_content.strip().replace("\n", " ") for d in docs if d.page_content.strip())
+        excerpt = combined[:max_chars_per_file] + ("..." if len(combined) > max_chars_per_file else "")
+        parts.append(
+            f"**{name}** *({len(docs)} section(s)/page(s), {len(combined):,} chars)*\n\n{excerpt}"
+        )
+    return "\n\n---\n\n".join(parts)
+
+
+def summarize_all_documents(
+    documents: List[Document],
+    groq_api_key: str,
+    model_name: str = GROQ_MODELS[0],
+    batch_chars: int = 6000,
+) -> str:
+    """Full-document map-reduce summary across all uploaded files using Groq."""
+    if not documents:
+        return "No documents uploaded yet."
+
+    llm = ChatGroq(
+        api_key=groq_api_key,
+        model=model_name,
+        temperature=0,
+    )
+
+    by_file: Dict[str, str] = {}
+    for doc in documents:
+        name = doc.metadata.get("source", "Unknown file")
+        text = doc.page_content.strip()
+        if text:
+            by_file[name] = (by_file.get(name, "") + "\n\n" + text).strip()
+
+    file_summaries: List[str] = []
+    for name, full_text in by_file.items():
+        chunks = [full_text[i : i + batch_chars] for i in range(0, len(full_text), batch_chars)]
+        if len(chunks) == 1:
+            prompt = ChatPromptTemplate.from_template(
+                "Summarize the document below clearly in concise bullet points. "
+                "Include the main topic, key facts, and conclusions.\n\n"
+                "Document ({name}):\n{text}"
+            )
+            summary = (prompt | llm).invoke({"name": name, "text": chunks[0]}).content.strip()
+        else:
+            partials: List[str] = []
+            map_prompt = ChatPromptTemplate.from_template(
+                "Summarize the key points from this section of '{name}' concisely.\n\n{text}"
+            )
+            for idx, chunk in enumerate(chunks, start=1):
+                part = (map_prompt | llm).invoke(
+                    {"name": f"{name} (part {idx}/{len(chunks)})", "text": chunk}
+                ).content.strip()
+                partials.append(part)
+            reduce_prompt = ChatPromptTemplate.from_template(
+                "Combine these section summaries of '{name}' into one clear, concise summary "
+                "with bullet points.\n\n{summaries}"
+            )
+            summary = (reduce_prompt | llm).invoke(
+                {"name": name, "summaries": "\n\n".join(partials)}
+            ).content.strip()
+
+        file_summaries.append(f"### {name}\n{summary}")
+
+    if len(file_summaries) == 1:
+        return file_summaries[0]
+
+    combined_prompt = ChatPromptTemplate.from_template(
+        "Below are summaries of multiple uploaded documents. Start with a brief 2-3 sentence "
+        "overall summary across all documents, then keep each document's key points organized "
+        "under its filename heading.\n\n{summaries}"
+    )
+    return (combined_prompt | llm).invoke({"summaries": "\n\n".join(file_summaries)}).content.strip()
